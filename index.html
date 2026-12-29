@@ -1,0 +1,314 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Noise Space Advantage Conditioning (NSAC)</title>
+<link rel="stylesheet" href="vendor/katex/katex.min.css">
+<link rel="stylesheet" href="css/site.css">
+</head>
+<body>
+<div class="draft-banner">Draft for the authors · not public · AI-generated layout and text, check before release</div>
+<nav class="top"><div class="wide">
+  <span class="brand">NSAC</span>
+  <a href="#problem">Problem</a><a href="#idea">Solution</a><a href="#pipeline">Pipeline</a><a href="#real">Worked example</a>
+  <a href="#results">Results</a><a href="#robots">Robots</a><a href="#gallery">Gallery</a><a href="#paper">Paper</a>
+</div></nav>
+
+<header class="hero wide">
+  <h1>Noise Space Advantage Conditioning for Imitation Learning with Generative Control Policies</h1>
+  <div class="authors"><span class="nm">Abhinav Agarwal</span> · <span class="nm">Nitin Kamra</span> · <span class="nm">Steven Man</span> · <span class="nm">Antoine P. Leeman</span> · <span class="nm">Vijay Veerabadran</span> · <span class="nm">Karl Ridgeway</span> · <span class="nm">Ben Abbatematteo</span></div>
+  <div class="affil">Meta Reality Labs</div>
+  <div class="links">
+    <a class="btn" disabled>Paper (PDF)</a><a class="btn" disabled>Video</a><a class="btn" href="#paper">BibTeX</a>
+  </div>
+  <p class="tldr">How do we learn from successful but not proficient demonstrations (mistake-then-recovery behavior)? We present a new advantage conditioned training method for policies represented as conditional iterative generative models. Even when learning from successful but mistake-rich demonstrations, our work prioritizes proficient behavior, completing tasks faster than baseline Diffusion Policy (and other offline RL methods) without compromising on success rate.</p>
+
+  <div class="race wide" id="hero-race" data-race="hero">
+    <div class="race-grid">
+      <div class="race-lane"><div class="placeholder">ShapeFilter robot: NSAC+TAC-TD, median-speed success (16.7 s)<br>clean clip being rendered</div></div>
+      <div class="race-lane"><div class="placeholder">ShapeFilter robot: Plain DP, median-speed success<br>clean clip being rendered</div></div>
+    </div>
+  </div>
+
+  <div class="tiles">
+    <div class="tile"><div class="big">−15.5%</div><div class="lab">steps to completion over 12 benchmark datasets/tasks compared to baseline DP without significant changes to success rate (other offline RL methods are at best −9.5%, TAC-TD)</div></div>
+    <div class="tile"><div class="big">Same training loop</div><div class="lab">as Diffusion Policy</div></div>
+    <div class="tile"><div class="big">0</div><div class="lab">extra compute at inference: the labels are fixed to “good” inside the standard sampler</div></div>
+  </div>
+</header>
+
+<section class="block" id="problem">
+  <div class="wrap">
+    <h2>Problem setup</h2>
+    <p>Scaling robotics data will require methods to learn from non-proficient experts (experts which successfully complete the task, but contain mistakes/sub-optimal behaviors).</p>
+  </div>
+  <div class="demo-row">
+    <figure><video class="vid" src="assets/video/deck_demo_square_d14.mp4" muted loop playsinline autoplay data-lazy></video>
+      <figcaption><b>Square</b>: missed grasps and misaligned insertion attempts.</figcaption></figure>
+    <figure><video class="vid" src="assets/video/deck_demo_can.mp4" muted loop playsinline autoplay data-lazy></video>
+      <figcaption><b>Can</b>: released on wrong bin and missed regrasps.</figcaption></figure>
+    <figure><video class="vid" src="assets/video/deck_demo_transport_wide.mp4" muted loop playsinline autoplay data-lazy></video>
+      <figcaption><b>Transport</b>: object dropped before transport is completed.</figcaption></figure>
+  </div>
+  <p class="muted small" style="text-align:center">Robomimic multi-human (mh) training demos, all successful. Video speed is real time.</p>
+</section>
+
+<section class="block" id="idea">
+  <div class="wrap">
+    <h2>Solution</h2>
+    <p class="oneline"><b>In one line:</b> \(\pi^*_{0.6}\) conditions a policy on whether each action makes progress along environment time;
+      <b class="ours">NSAC</b> also conditions every step of the diffusion denoising chain on whether it moves toward such an action.</p>
+  </div>
+
+  <div class="chapter"><div class="kicker">Background</div><h3>Advantage-conditioned BC, as in \(\pi^*_{0.6}\)</h3></div>
+  <div class="scrolly" data-viz="toyTAC" data-aspect="1160/545">
+    <div class="scrolly-fig"><div class="viz-host nsac-viz"></div></div>
+    <div class="scrolly-steps">
+      <div class="step"><p>Two <b>successful</b> demonstrations of a toy navigation task from a non-proficient expert; the second one wanders.
+        As in behavior cloning (BC), every action chunk \(a_{t:t+H}\) with its observation \(o_t\) becomes a training pair.</p></div>
+      <div class="step"><p>A value function \(V(o)\), learned from the same demos, predicts progress to the goal. A chunk's <b class="c-time">advantage</b>
+        \(A_t = r + V(o_{t+H}) - V(o_t)\) says whether it made more progress than usual.</p></div>
+      <div class="step"><p>Each chunk gets an improvement indicator \(I_t = \mathbb{1}[A_t \ge 0]\). Nothing is thrown away or reweighted.</p></div>
+      <div class="step"><p>The policy is trained with plain BC, with the indicator as an extra input: \(\pi_\theta(a_{t:t+H} \mid o_t, I_t)\).</p></div>
+      <div class="step"><p>At test time we set \(I = 1\): the policy imitates the improving behavior and finishes faster.
+        We call this <b class="c-time">Timestep Advantage Conditioning (TAC)</b>.</p></div>
+    </div>
+  </div>
+
+  <div class="chapter"><div class="kicker">Our addition</div><h3>Advantage along the denoising chain too</h3></div>
+  <div class="scrolly" data-viz="dpChain" data-aspect="860/640">
+    <div class="scrolly-fig"><div class="viz-host nsac-viz"></div></div>
+    <div class="scrolly-steps">
+      <div class="step"><p>Manipulation policies are usually conditional generative models such as Diffusion Policy. We train a <b class="c-noise">denoiser</b> on noisy actions
+        \(x_t^k = \alpha_k a_t + \sigma_k\epsilon\).</p></div>
+      <div class="step"><p>The policy acts in the MDP: at each step it outputs an action chunk \(a_t\).</p></div>
+      <div class="step"><p>It produces \(a_t\) by denoising from pure noise, conditioned on \(o_t\): \(x_t^K \to \cdots \to x_t^0 = a_t\).</p></div>
+      <div class="step"><p>\(\pi^*_{0.6}\) treats the denoising chain as a black box and judges improvement only along time, at the final action.
+        <b class="ours">Can we also condition on advantage along the denoising axis?</b></p></div>
+    </div>
+  </div>
+  <div class="scrolly" data-viz="augBuild" data-aspect="1260/640">
+    <div class="scrolly-fig"><div class="viz-host nsac-viz"></div></div>
+    <div class="scrolly-steps">
+      <div class="step"><p>The original MDP evolves along environment time: \(o_{t+1} \sim P(\cdot\mid o_t, a_t)\).</p></div>
+      <div class="step"><p>Let the state be \(\tilde o_n = (o_t, x_t^k, k)\): an <b>augmented MDP</b> over both real-world evolution and diffusion denoising.
+        Denoising steps earn no reward; the last one takes the environment step.</p>
+        <details><summary>Why is this valid when the expert never saw this MDP?</summary>
+        <p class="small">The data come from the expert rolled out on time only. We define a hypothetical expert \(\tilde\pi_{ref}\) on the augmented MDP
+        whose every \(K\)-th action matches \(\pi_{ref}\), so it produces the same data: \(\mathcal{J}(\tilde\pi_{ref}) = \mathcal{J}(\pi_{ref})\).
+        Its value \(V_\psi(o_t, x_t^k, k)\) can be learned from the demos by forward-noising each action and regressing the Monte Carlo return,
+        so the advantage-conditioning improvement argument carries over: \(\mathcal{J}(\hat\pi) \ge \mathcal{J}(\pi_{ref})\). Details in the paper.</p></details></div>
+    </div>
+  </div>
+</section>
+
+<section class="block" id="pipeline">
+  <div class="wrap">
+    <h2>The training pipeline</h2>
+    <p>Four stages, all offline, all before or inside ordinary diffusion-policy training:
+      <b>(1)</b> a coarse noise grid, <b>(2)</b> two value functions, <b>(3)</b> one table of labels, <b>(4)</b> label-conditioned BC.
+      Scroll through each.</p>
+  </div>
+
+  <div class="chapter"><div class="kicker">Stage 1</div><h3>A coarse noise grid</h3></div>
+  <div class="scrolly" data-viz="noiseGrid" data-aspect="1500/500">
+    <div class="scrolly-fig"><div class="viz-host nsac-viz"></div></div>
+    <div class="scrolly-steps">
+      <div class="step"><p>The denoising path is dense (\(K\) steps). Learning values and advantages at every step is hard in practice.</p></div>
+      <div class="step"><p>So we pick a coarse grid \(0 = k_0 < k_1 < \dots < k_B = K\) and train the value only at the grid levels
+        (we use 10 bands on a 1000-step schedule).</p></div>
+      <div class="step"><p>Each band \((k_{b-1}, k_b]\) gets one improvement label.</p></div>
+    </div>
+  </div>
+
+  <div class="chapter"><div class="kicker">Stage 2</div><h3>Learn two value functions from the demos</h3></div>
+  <div class="scrolly" data-viz="algValues" data-aspect="1600/620">
+    <div class="scrolly-fig"><div class="viz-host nsac-viz"></div>
+      <div class="fig-eq" data-eq-from="5">\(\min_\psi\ \mathbb{E}_{\mathcal{D},j,\epsilon}\big[(V_\psi(o_t, x_t^{k_j}(\epsilon), k_j) - G_t)^2\big]\qquad \min_\phi\ \mathbb{E}_{\mathcal{D}}\big[(V_\phi(o_t) - G_t)^2\big]\)</div></div>
+    <div class="scrolly-steps">
+      <div class="step"><p>Data: successful demos from the expert \(\pi_{ref}\). Reward is \(-1\) per step, so return = minus the steps left.</p></div>
+      <div class="step"><p>Chunk every trajectory into \((o_t, a_t)\) pairs.</p></div>
+      <div class="step"><p>Focus on one chunk \(a_t\), starting at \(o_t\).</p></div>
+      <div class="step"><p>Noise it to each level of the coarse grid: \(x_t^{k_j} = \alpha_{k_j} a_t + \sigma_{k_j}\epsilon\).</p></div>
+      <div class="step"><p>Train the <b class="c-noise">noise-aware value</b> \(V_\psi\) on \(o_t\), the noisy chunk \(x_t^{k_j}\) and its level \(k_j\).</p></div>
+      <div class="step"><p>Target: the return \(G_t\) of the demo this chunk came from, i.e. the rest of that rollout to the goal.</p></div>
+      <div class="step"><p>We also learn the <b class="c-time">time-axis value</b> \(V_\phi(o_t)\) on the same returns.</p></div>
+    </div>
+  </div>
+
+  <div class="chapter"><div class="kicker">Stage 3a</div><h3>From values to a band advantage</h3></div>
+  <div class="scrolly" data-viz="advEst" data-aspect="1500/630">
+    <div class="scrolly-fig"><div class="viz-host nsac-viz"></div>
+      <div class="fig-eq" data-eq-from="2">\(\bar A(o_t, k_j, a_t) \approx \mathbb{E}_{\epsilon}\big[V_\psi(o_t, x_t^{k_{j-1}}(\epsilon), k_{j-1}) - V_\psi(o_t, x_t^{k_j}(\epsilon), k_j)\big]\)</div></div>
+    <div class="scrolly-steps">
+      <div class="step"><p>Within a band, the hypothetical expert could step from any \(x_t^{k_j}\) to any \(x_t^{k_{j-1}}\), heading to many possible clean actions.</p></div>
+      <div class="step"><p>The data give us the paths that end at \(a_t\): fix \(\epsilon\), and \(x_t^{k}(\epsilon) = \alpha_k a_t + \sigma_k\epsilon\) at every level.</p></div>
+      <div class="step"><p>Score each path by the change in \(V_\psi\) across the band, then average over \(\epsilon\) (48 draws).</p></div>
+      <div class="step"><p>That average stands in for every path in the band: one number per \((o_t, a_t, \text{band})\), computed once offline.</p></div>
+    </div>
+  </div>
+
+  <div class="chapter"><div class="kicker">Stage 3b</div><h3>One row of labels per chunk</h3></div>
+  <div class="scrolly" data-viz="algLabels" data-aspect="1600/620">
+    <div class="scrolly-fig"><div class="viz-host nsac-viz"></div>
+      <div class="fig-eq" data-eq-from="4">\((o_t, a_t) \mapsto \big(I^{\mathrm{time}}_t,\ I^{\mathrm{noise}}_{t,1}, \dots, I^{\mathrm{noise}}_{t,B}\big)\) <span class="muted small">computed once, offline</span></div></div>
+    <div class="scrolly-steps">
+      <div class="step"><p>Take a chunk \((o_t, a_t)\) from a trajectory.</p></div>
+      <div class="step"><p><b class="c-time">Time axis</b>: \(\hat A^L_t = \sum_{i<L} r_{t+i} + V_\phi(o_{t+L}) - V_\phi(o_t)\), and \(I^{\mathrm{time}}_t = \mathbb{1}[\hat A^L_t \ge 0]\) (TAC-TD).</p></div>
+      <div class="step"><p><b class="c-noise">Noise axis</b>: noise \(a_t\) to every grid level with the same draws \(\epsilon_1, \dots, \epsilon_{N}\): many paths, all ending at \(a_t\).</p></div>
+      <div class="step"><p>Per band, average the change in \(V_\psi\) over the paths: \(\bar A(o_t, k_b, a_t)\).</p></div>
+      <div class="step"><p>Threshold each band: \(I^{\mathrm{noise}}_{t,b} = \mathbb{1}[\bar A \ge \eta_b]\). The bands need not agree: a chunk can be a good coarse plan with a poor fine refinement.</p></div>
+    </div>
+  </div>
+
+  <div class="chapter"><div class="kicker">Stage 4</div><h3>Train the policy with the labels as an input</h3></div>
+  <div class="scrolly" data-viz="algTrain" data-aspect="1600/600">
+    <div class="scrolly-fig"><div class="viz-host nsac-viz"></div></div>
+    <div class="scrolly-steps">
+      <div class="step"><p>Training is the usual diffusion-policy loop, with the label table on the side.</p></div>
+      <div class="step"><p>Sample \((o_t, a_t) \sim \mathcal{D}\), \(k \sim \mathcal{U}\{1..K\}\), \(\epsilon \sim \mathcal{N}(0, I)\), and noise the chunk to \(x_t^k\).</p></div>
+      <div class="step"><p>Look up the band \(b(k)\) that \(k\) falls in: \(c_{t,k} = \big(I^{\mathrm{time}}_t,\ I^{\mathrm{noise}}_{t,b(k)}\big)\).</p></div>
+      <div class="step"><p>Train the denoiser with the labels as an extra input: \(\lVert \epsilon - \epsilon_\theta(x_t^k, o_t, k, c_{t,k}) \rVert_2^2\).</p></div>
+      <div class="step"><p>Repeat. Each sample just reads its own two labels; nothing else in DP training changes.</p></div>
+      <div class="step"><p><b>Inference</b>: standard sampling with \(c = (1, 1)\) at every diffusion step. No critic, no extra samples, no extra compute.</p></div>
+    </div>
+  </div>
+</section>
+
+<section class="block" id="real">
+  <div class="wrap">
+    <h2>Worked out example on simulation tasks</h2>
+    <p>The toy pictures above, on actual data: a mistake-rich training demo, the learned time-axis value along it, and the labels
+      every chunk receives on both axes. Play the video or click the chart to scrub.</p>
+    <p class="small muted">How to read it: \(V_\phi\) predicts how many steps a typical demonstrator would still need from this state (the
+      dashed line is what this demo actually needed). A chunk gets a <b class="c-good">good</b> time label when it gets closer to the goal at least as fast
+      as \(V_\phi\) expects. Each noise row asks the same question for one band of the denoising chain, using \(V_\psi\).</p>
+  </div>
+  <div class="wide" id="real-demo"><div class="placeholder" style="aspect-ratio:auto;min-height:220px">Real-data panel: being built</div></div>
+</section>
+
+<section class="block" id="results">
+  <div class="wrap">
+    <h2>Results in simulation</h2>
+    <p>Diffusion Policy trained from scratch on <b>12 datasets</b> across 6 tasks: robomimic can, square and transport (250 multi-human demos,
+      plus mixtures with 25 or 50 proficient demos) and three long-horizon LIBERO-10 tasks collected in-house by an operator who had not practiced.
+      3 training seeds × 200 evaluation episodes × the last checkpoints.</p>
+  </div>
+  <div class="chapter"><div class="kicker">The metric</div><h3>Paired steps to success</h3></div>
+  <div class="scrolly" data-viz="pairedSteps" data-aspect="1000/610">
+    <div class="scrolly-fig"><div class="viz-host nsac-viz"></div></div>
+    <div class="scrolly-steps">
+      <div class="step"><p>Each method is evaluated from the same seeds, which set the initial conditions.</p></div>
+      <div class="step"><p>Roll out both policies from the same initial conditions.</p></div>
+      <div class="step"><p>Keep only the initial conditions where <b>both</b> succeed. (Comparing raw mean steps would reward a policy for failing the hard cases.)</p></div>
+      <div class="step"><p>Average the difference in steps over those pairs. <b>Negative means faster.</b></p></div>
+    </div>
+  </div>
+
+  <div class="wide" style="margin-top:20px">
+    <div class="chart-row">
+      <div class="chart" id="chart-sr"></div>
+      <div class="chart" id="chart-steps"></div>
+    </div>
+    <div class="controls"><span class="muted">Dataset:</span><select id="ds-pick"></select>
+      <span class="muted small">Bold Δsteps: the 95% CI excludes 0.</span></div>
+    <div class="callout">On average NSAC+TAC-TD needs <b>15.5% fewer steps</b> than Plain DP at the same success rate (75.1% vs 74.5%), and is faster than every baseline.</div>
+    <details><summary>Full table (paper Table 1)</summary><div class="scrollx" id="table1"></div></details>
+
+    <h3>Beyond Diffusion Policy</h3>
+    <p>The same labels work for a <b>flow-matching</b> policy on OCBench (scripted, human-like demos with mistakes) and when <b>fine-tuning
+      \(\pi_{0.5}\)</b>, a pretrained VLA.</p>
+    <div class="scrollx" id="table2"></div>
+  </div>
+  <div class="wrap">
+    <h3>Utility to Training on Data from Agentic Experts</h3>
+    <p>The ShapeFilter task (below) in simulation, with the same five-fingered hand. Demonstrations come from a scripted planner written with a coding agent. The planner is mistake-rich:
+      it succeeds in about 1,300 of 3,000 rollouts, and its successes include drops and regrasps.</p>
+    <table class="res" style="max-width:520px">
+      <thead><tr><th>Policy</th><th>Success rate (%)</th></tr></thead>
+      <tbody><tr><td>Plain DP</td><td>40.4 <span class="muted small">[+3.4, −3.3]</span></td></tr>
+        <tr><td>TAC-TD</td><td>46.0 <span class="muted small">[±3.4]</span></td></tr>
+        <tr class="o"><td><b class="ours">NSAC+TAC-TD</b></td><td><b>52.9</b> <span class="muted small">[±3.4]</span></td></tr></tbody>
+    </table>
+  </div>
+  <div class="wide"><div class="pair" style="margin-top:14px">
+    <figure><video class="vid" src="assets/video/deck_sf_sim_expert.mp4" poster="assets/video/deck_sf_sim_expert.jpg" muted loop playsinline data-lazy></video>
+      <figcaption>The scripted expert (one successful rollout; three cameras).</figcaption></figure>
+    <figure><video class="vid" src="assets/video/deck_sf_sim_policy.mp4" poster="assets/video/deck_sf_sim_policy.jpg" muted loop playsinline data-lazy></video>
+      <figcaption><b class="ours">NSAC+TAC-TD</b> policy, a successful rollout.</figcaption></figure>
+  </div></div>
+</section>
+
+<section class="block" id="robots">
+  <div class="wrap">
+    <h2>On real robots</h2>
+    <h3>ShapeFilter with a five-fingered hand</h3>
+    <p>A Tesollo hand must lift a cross off the box lid, regrasp it and push it through the matching opening. 150 teleoperated regrasp demos,
+      4 cameras. 25 interleaved rollouts per policy in one session, judged live and re-checked on video. Every rollout is shown below (overhead and side camera).</p>
+    <table class="res" style="max-width:640px">
+      <thead><tr><th>Policy</th><th>Successes</th><th>Median time to insert</th></tr></thead>
+      <tbody>
+        <tr class="o"><td><b class="ours">NSAC+TAC-TD</b></td><td><b>19 / 25</b></td><td><b>16.7 s</b></td></tr>
+        <tr><td>Plain DP</td><td>16 / 25</td><td>23.8 s</td></tr>
+        <tr><td>TAC-TD</td><td>13 / 25</td><td>21.9 s</td></tr>
+      </tbody>
+    </table>
+    <p class="muted small">Median over each policy's successful rollouts. Insertion times of NSAC+TAC-TD vs Plain DP successes: Mann-Whitney p = 0.002.</p>
+  </div>
+  <div class="wide"><div class="chart" id="chart-sf"></div><div id="sf-clips"></div></div>
+  <div class="wrap">
+    <h3>Block stacking with a parallel gripper</h3>
+    <p>A Franka arm with a parallel gripper builds a cross stack (white, yellow across it, white on top) from three starting layouts,
+      trained on 87 teleoperated demos with mistakes. 24 rollouts per policy, 8 for each yellow-block start (left/middle/right).
+      A rollout succeeds if the stack is complete with the gripper clear within 120 s of the first policy action. Every rollout is shown below.</p>
+    <div id="bs-table"></div>
+    <p class="muted small">Median over each policy's successful rollouts. Rollouts where the robot completed the stack and then knocked it over itself are counted as successes.</p>
+  </div>
+  <div class="wide"><div class="chart" id="chart-bs"></div><div id="bs-clips"></div></div>
+</section>
+
+<section class="block" id="gallery">
+  <div class="wrap">
+    <h2>Same start, every policy succeeds</h2>
+    <p>For each simulated task we take evaluation starts that <b>every</b> policy solved, and play the three rollouts in lock-step from the same initial condition. For each task we show three starts where NSAC+TAC-TD finished first and one where a baseline did; on LIBERO task 3, where TAC-TD is slightly faster on average, we show the first four starts all three solved instead. Pick a task and a start; drag the slider to scrub them together, or restart them all. Start buttons list steps to finish as NSAC+TAC-TD / Plain DP (/ TAC-TD); the badge marks the step at which each policy finished.</p>
+  </div>
+  <div class="wide">
+    <div class="controls"><span class="muted">Task:</span><div class="seg" id="gal-task"></div></div>
+    <div id="gal"></div>
+  </div>
+</section>
+
+<section class="block" id="paper">
+  <div class="wrap">
+    <h2>Paper</h2>
+    <p>Behavior cloning (BC) is a commonly used method in robotics for training state-of-the-art policies. However, because BC is effectively supervised learning,
+      the learned policy's performance is determined by the quality of the training data. Unless the data has been collected by a well practiced and proficient expert,
+      even successful demonstrations are likely to contain mistakes followed by recovery. Offline RL provides methods to improve performance beyond data quality,
+      but new algorithms are needed to bring the scalability of BC methods to offline RL algorithms. In this work, we introduce NSAC, a novel advantage-conditioned
+      behavior cloning method for conditional generative control policies that leverages the advantage signal over the augmented MDP of generative model denoising
+      and real world system evolution for improving policy throughput and in many cases success rate. Across a suite of long-horizon and benchmark manipulation tasks,
+      we demonstrate 15-20% gains in task completion speed without sacrificing success rate compared to basic behavior cloning and improve 8-10% over representative
+      baselines. We show the utility of our method to fine-tuning VLAs (throughput gains of 4.5-12% on \(\pi_{0.5}\)) and to dexterous manipulation policies
+      (success rate gains of 12% on a simulated Tesollo hand).</p>
+    <pre class="bib">@inproceedings{nsac2027,
+  title     = {Noise Space Advantage Conditioning for Imitation Learning with Generative Control Policies},
+  author    = {Anonymous},
+  booktitle = {Learning for Dynamics and Control (L4DC)},
+  year      = {2027}
+}</pre>
+  </div>
+</section>
+<footer>Draft · built offline, no external services.</footer>
+<div class="tip" id="tip"></div>
+
+<script src="vendor/d3/d3.min.js"></script>
+<script src="vendor/katex/katex.min.js"></script>
+<script src="vendor/katex/auto-render.min.js"></script>
+<script src="js/viz.js"></script>
+<script src="js/data.js"></script>
+<script src="js/site.js"></script>
+<script src="js/real.js"></script>
+<script src="js/robots.js"></script>
+</body>
+</html>
