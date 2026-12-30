@@ -81,49 +81,27 @@ getJSON("data/robot_rollouts.json").then((R) => {
   if (sfEl && sf.length) sfSection(sfEl, sf, R.sf_batches || []);
   const bsEl = document.getElementById("bs-clips");
   if (bsEl && bs.length) {
-    bsEl.innerHTML = `<h3 style="font-size:1.05rem">All 72 rollouts</h3><div id="bs-browser"></div>`;
-    rolloutBrowser(bsEl.querySelector("#bs-browser"), bs, {
-      task: "bs", aspect: "1280/360",
-      note: "Scene camera (left) and wrist camera (right). The robot ran with a fixed dark camera exposure, which is what the policy saw; the videos are brightened for viewing. The clock counts from the policy's first action.",
-      extra: { key: "yellow", label: "Yellow brick starts", opts: [["L", "left"], ["M", "middle"], ["R", "right"]] },
-      caption: (r) => `${SLOT[r.yellow] || r.yellow} start${r.disputed ? " · stack completed, then knocked over by the robot (counted as success)" : ""}`,
-      verb: "stacked",
-    });
+    // one highlight per policy: its clean (not disputed) success closest to that policy's median completion time (lower one on ties)
+    const hi = ORDER.map((p) => { const ok = bs.filter((r) => r.policy === p && r.success).sort((x, y) => x.seconds - y.seconds);
+      const med = d3.median(ok, (r) => r.seconds); return ok.filter((r) => !r.disputed).sort((x, y) => Math.abs(x.seconds - med) - Math.abs(y.seconds - med) || x.seconds - y.seconds)[0]; });
+    bsEl.innerHTML = `<h3 style="font-size:1.05rem">Median-time success of each policy (scene and wrist camera, 2× speed)</h3>
+      <div class="bs-row">${hi.map((r) => `<figure><div class="roll-v"><video class="vid bs-hi" muted loop playsinline preload="none" poster="${r.poster}" data-src="${r.file}"></video><span class="clk">0.0 s</span></div>
+        <figcaption><span class="badge S">stacked at ${r.seconds.toFixed(1)} s</span><b class="${ours(r.policy) ? "ours" : ""}">${r.policy}</b> · rollout ${r.trial} · yellow starts ${SLOT[r.yellow]}</figcaption></figure>`).join("")}</div>
+      <p class="muted small" style="text-align:center">Brightened for viewing; the policy saw darker images (fixed exposure). Clock from the policy's first action.</p>
+      <p style="text-align:center"><a class="btn" href="rollouts-blockstack.html">See all 72 rollouts, by policy, outcome and start →</a></p>`;
+    bsEl.querySelectorAll(".roll-v").forEach((d, i) => { const v = d.querySelector("video"), c = d.querySelector(".clk"), end = hi[i].seconds + 2;
+      v.addEventListener("timeupdate", () => { if (v.currentTime > end) v.currentTime = 0; });  // loop the attempt, not the idle tail
+      v.addEventListener("loadedmetadata", () => { v.defaultPlaybackRate = 2; v.playbackRate = 2; });
+      v.addEventListener("play", () => { v.playbackRate = 2; });
+      v.addEventListener("timeupdate", () => { c.textContent = `${v.currentTime.toFixed(1)} s`; }); });
+    watchVideos(bsEl);
   }
 });
-
-/* filterable grid of every rollout of one task */
-function rolloutBrowser(host, rows, o) {
-  const st = { policy: "all", outcome: "all", extra: "all" };
-  const seg = (id, label, opts) => `<span class="muted">${label}:</span><div class="seg" data-k="${id}">${opts.map(([v, n]) => `<button type="button" data-v="${v}">${n}</button>`).join("")}</div>`;
-  host.innerHTML = `<div class="controls">${seg("policy", "Policy", [["all", "All"], ...ORDER.map((p) => [p, p])])}
-      ${seg("outcome", "Outcome", [["all", "All"], ["S", "Success"], ["F", "Failure"]])}
-      ${o.extra ? seg("extra", o.extra.label, [["all", "All"], ...o.extra.opts]) : ""}</div>
-    <p class="muted small" style="text-align:center;max-width:860px;margin:0 auto 8px">${o.note} <span class="count"></span></p>
-    <div class="gallery roll" style="--ar:${o.aspect}"></div>`;
-  const grid = host.querySelector(".gallery"), count = host.querySelector(".count");
-  function draw() {
-    host.querySelectorAll(".seg").forEach((s) => s.querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset.v === st[s.dataset.k])));
-    const vs = rows.filter((r) => (st.policy === "all" || r.policy === st.policy) && (st.outcome === "all" || (st.outcome === "S") === r.success)
-      && (!o.extra || st.extra === "all" || r[o.extra.key] === st.extra))
-      .sort((p, q) => ORDER.indexOf(p.policy) - ORDER.indexOf(q.policy) || p.trial - q.trial);
-    count.textContent = `Showing ${vs.length} of ${rows.length}.`;
-    grid.innerHTML = vs.map((r) => `<figure><div class="roll-v"><video class="vid" muted loop playsinline preload="none" poster="${r.poster}" data-src="${r.file}"></video>
-        <span class="clk">0.0 s</span></div>
-      <figcaption><span class="badge ${r.success ? "S" : "F"}">${r.success ? `${o.verb} at ${r.seconds.toFixed(1)} s` : "failure"}</span>
-        <b class="${ours(r.policy) ? "ours" : ""}">${r.policy}</b> · rollout ${r.trial}<br><span class="muted small">${o.caption(r)}</span></figcaption></figure>`).join("");
-    grid.querySelectorAll(".roll-v").forEach((d) => { const v = d.querySelector("video"), c = d.querySelector(".clk");
-      v.addEventListener("timeupdate", () => { c.textContent = `${v.currentTime.toFixed(1)} s`; }); });
-    watchVideos(grid);
-  }
-  host.querySelector(".controls").addEventListener("click", (e) => { const b = e.target.closest("button"), s = b && b.closest(".seg"); if (!s) return; st[s.dataset.k] = b.dataset.v; draw(); });
-  draw();
-}
 
 /* ShapeFilter: synced side-by-side of batch-matched successes (overhead camera) + all 75 rollouts */
 function sfSection(el, sf, batches) {
   const LN = { "NSAC+TAC-TD": { tag: "NSAC+TAC-TD (ours)", cls: "ours", done: "" }, "Plain DP": { tag: "Plain DP", cls: "", done: "base" }, "TAC-TD": { tag: "TAC-TD", cls: "", done: "td" } };
-  el.innerHTML = `<div class="controls"><div class="seg" id="sf-tab"><button type="button" data-t="s" class="on">Side by side: same box placement</button><button type="button" data-t="a">All 75 rollouts</button></div></div>
+  el.innerHTML = `<div class="controls" style="justify-content:center"><b>Side by side: same box placement</b><a class="btn" href="rollouts-shapefilter.html" style="margin-left:8px">See all 75 rollouts, by batch →</a></div>
     <div id="sf-side">
       <p class="muted small" style="text-align:center;max-width:820px;margin:0 auto">The 25 rollouts per policy were run in 5 batches; within a batch the box was placed in the same spot for all three policies.
         For each batch we show each policy's median-time success from that batch, overhead camera, real time, in sync.</p>
@@ -134,12 +112,8 @@ function sfSection(el, sf, batches) {
         <input type="range" id="sf-slider" min="0" max="1000" value="0" step="1" aria-label="Scrub all three rollouts"><span class="race-clock" id="sf-clock">0.0 s</span>
       </div>
     </div>
-    <div id="sf-all" hidden></div>`;
-  rolloutBrowser(el.querySelector("#sf-all"), sf, {
-    task: "sf", aspect: "1280/400", verb: "inserted",
-    note: "Overhead camera (left) and side camera (right). The clock counts from the start of the recording, as in the paper.",
-    caption: (r) => `batch ${r.batch} · ${MODE[r.mode] || r.mode}`,
-  });
+    `;
+
   const lanes = el.querySelector("#sf-lanes"), slider = el.querySelector("#sf-slider"), clock = el.querySelector("#sf-clock"), playBtn = el.querySelector("#sf-play");
   let vids = [], done = [], cur = null, playing = false, scrubbing = false;
   const ended = (v) => v.ended || v.currentTime >= v.duration - 0.05;
@@ -178,10 +152,7 @@ function sfSection(el, sf, batches) {
   const bseg = el.querySelector("#sf-batch");
   bseg.innerHTML = batches.map((tr) => `<button type="button" data-b="${tr.batch}">batch ${tr.batch} · ${tr.clips.map((c) => row(c.policy, c.trial).seconds.toFixed(1)).join(" / ")} s</button>`).join("");
   bseg.addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) load(batches.find((t) => t.batch === +b.dataset.b)); });
-  el.querySelector("#sf-tab").addEventListener("click", (e) => { const b = e.target.closest("button"); if (!b) return;
-    el.querySelectorAll("#sf-tab button").forEach((x) => x.classList.toggle("on", x === b));
-    const side = b.dataset.t === "s"; el.querySelector("#sf-side").hidden = !side; el.querySelector("#sf-all").hidden = side;
-    if (side) restart(); else setPlay(false); });
+
   new IntersectionObserver((es) => es.forEach((e) => { if (!e.isIntersecting && playing) setPlay(false); }), { threshold: 0.1 }).observe(lanes);
   if (batches.length) load(batches[0]);
 }

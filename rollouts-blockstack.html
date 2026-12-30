@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Perpendicular Block Stacking: all 72 rollouts · NSAC</title>
+<link rel="stylesheet" href="css/site.css">
+</head>
+<body>
+<nav class="top"><div class="wide">
+  <a class="brand" href="index.html" style="color:var(--ink)">NSAC</a>
+  <a href="index.html#robots">← Back to the robot results</a>
+  <a href="rollouts-shapefilter.html">Modified Shapefilter rollouts</a>
+  <a href="rollouts-blockstack.html" class="on">Block stacking rollouts</a>
+</div></nav>
+<section class="block" style="padding-top:36px">
+  <div class="wide">
+    <h2>Perpendicular Block Stacking: all 72 rollouts</h2>
+    <p class="muted" style="max-width:900px">A Franka arm with a parallel gripper builds a tower: white brick, the yellow brick across it, white brick on top. Each policy ran 24 rollouts, 8 for each starting position of the yellow brick. Pick a policy; its rollouts are grouped by outcome and by where the yellow brick started. The clock counts from the policy's first action, as in the paper. The robot ran with a fixed dark camera exposure (what the policy saw); the videos are brightened for viewing. Rollouts in which the robot completed the stack and then knocked it over itself count as successes. Click a video to enlarge it.</p>
+    <div id="rollouts" data-task="bs"></div>
+  </div>
+</section>
+<footer class="muted small" style="text-align:center;padding:30px 0">Noise Space Advantage Conditioning for Imitation Learning with Generative Control Policies</footer>
+<script src="js/rollouts.js"></script>
+</body>
+</html>

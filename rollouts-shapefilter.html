@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Modified Shapefilter: all 75 rollouts · NSAC</title>
+<link rel="stylesheet" href="css/site.css">
+</head>
+<body>
+<nav class="top"><div class="wide">
+  <a class="brand" href="index.html" style="color:var(--ink)">NSAC</a>
+  <a href="index.html#robots">← Back to the robot results</a>
+  <a href="rollouts-shapefilter.html" class="on">Modified Shapefilter rollouts</a>
+  <a href="rollouts-blockstack.html">Block stacking rollouts</a>
+</div></nav>
+<section class="block" style="padding-top:36px">
+  <div class="wide">
+    <h2>Modified Shapefilter: all 75 rollouts</h2>
+    <p class="muted" style="max-width:900px">A Franka arm with a Tesollo five-fingered hand lifts the cross off the box lid, regrasps it on the table and inserts it through the cross-shaped opening. The 25 rollouts per policy were run in 5 batches; in each batch every policy ran 5 consecutive rollouts with the box in the same place. Pick a batch to see the three policies side by side. Videos show the overhead camera (and, optionally, a side camera) in real time; the clock counts from the start of the recording, as in the paper. Click a video to enlarge it.</p>
+    <div id="rollouts" data-task="sf"></div>
+  </div>
+</section>
+<footer class="muted small" style="text-align:center;padding:30px 0">Noise Space Advantage Conditioning for Imitation Learning with Generative Control Policies</footer>
+<script src="js/rollouts.js"></script>
+</body>
+</html>
